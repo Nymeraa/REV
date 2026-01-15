@@ -1,0 +1,22 @@
+
+> temp_app@0.1.0 dev
+> next dev
+
+▲ Next.js 16.1.2 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.0.2:3000
+- Environments: .env
+
+✓ Starting...
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+✓ Ready in 3s
+○ Compiling /sales/new ...
+ GET /sales/new 200 in 4.7s (compile: 4.5s, render: 240ms)
+ GET /api/sachets 200 in 1084ms (compile: 992ms, render: 92ms)
+ GET /api/recipes 200 in 1095ms (compile: 1051ms, render: 44ms)
+ GET /api/ingredients 200 in 1087ms (compile: 925ms, render: 162ms)
+ GET /api/packs 200 in 1089ms (compile: 1079ms, render: 10ms)

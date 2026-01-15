@@ -1,0 +1,207 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// -----------------------------------------------------------------------------
+// REFERENTIELS
+// -----------------------------------------------------------------------------
+
+model Ingredient {
+  id            String       @id @default(uuid())
+  name          String
+  stockInitial  Float        @default(0) // En grammes
+  stockCurrent  Float        @default(0) // En grammes (cache calculé)
+  unitCost      Float        // Prix HT par gramme (€/g)
+  threshold     Float        // Seuil d'alerte (g)
+  active        Boolean      @default(true)
+
+  recipeItems   RecipeItem[]
+  packItems     PackItem[]
+  stockMovements StockMovement[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Sachet {
+  id            String       @id @default(uuid())
+  format        String       // "25", "50", "100", "250", "500"
+  stockInitial  Int          @default(0)
+  stockCurrent  Int          @default(0) // Cache calculé
+  unitCost      Float        // Prix HT unitaire
+  threshold     Int          // Seuil d'alerte (unités)
+  active        Boolean      @default(true)
+
+  stockMovements StockMovement[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Carton {
+  id            String       @id @default(uuid())
+  name          String       // ex: "Petit", "Moyen"
+  unitCost      Float        // Prix HT
+  orders        Order[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Accessory {
+  id            String       @id @default(uuid())
+  name          String
+  unitCost      Float        // Prix HT achat
+  active        Boolean      @default(true)
+
+  orderLines    OrderLine[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// PRODUITS (RECETTES & PACKS)
+// -----------------------------------------------------------------------------
+
+model Recipe {
+  id            String       @id @default(uuid())
+  name          String
+
+  items         RecipeItem[]
+  packRecipes   PackRecipe[]
+  orderLines    OrderLine[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model RecipeItem {
+  id            String       @id @default(uuid())
+  recipeId      String
+  ingredientId  String
+  percentage    Float        // 0.0 à 100.0
+
+  recipe        Recipe       @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient   @relation(fields: [ingredientId], references: [id])
+}
+
+model Pack {
+  id            String       @id @default(uuid())
+  name          String
+
+  // Si défini, le pack est composé de ces ingrédients (méthode "Ingrédients")
+  fixedIngredientsG String? // JSON ou non utilisé si relation PackItem préférée. Utilisons PackItem pour intégrité.
+
+  recipes       PackRecipe[]
+  ingredients   PackItem[]
+  orderLines    OrderLine[]
+
+  // Métadonnées
+  sachetsCount  Int          @default(1)
+  sachetFormat  String       // "25", "50", etc. pour ref coût sachet
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model PackRecipe {
+  id            String       @id @default(uuid())
+  packId        String
+  recipeId      String
+
+  pack          Pack         @relation(fields: [packId], references: [id], onDelete: Cascade)
+  recipe        Recipe       @relation(fields: [recipeId], references: [id])
+}
+
+model PackItem {
+  id            String       @id @default(uuid())
+  packId        String
+  ingredientId  String
+  quantityG     Float
+
+  pack          Pack         @relation(fields: [packId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient   @relation(fields: [ingredientId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+// VENTES & COMMANDES
+// -----------------------------------------------------------------------------
+
+model Order {
+  id            String       @id @default(uuid())
+  orderRef      String       @unique // ex: "#1007"
+  date          DateTime
+
+  // Données financières
+  totalPrice    Float        // Saisi manuellement (TTC payé client)
+  shippingCost  Float        // Saisi manuellement (Coût réel)
+  cartonId      String?
+  promoCode     String?      // ex: "20"
+  promoPct      Float?       // ex: 20.0
+
+  // Frais calculés (Snapshot pour historique)
+  urssafFee     Float        @default(0)
+  shopifyFee    Float        @default(0)
+  extraFee      Float        @default(0.05)
+  totalCogs     Float        @default(0)
+  netProfit     Float        @default(0)
+
+  carton        Carton?      @relation(fields: [cartonId], references: [id])
+  lines         OrderLine[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model OrderLine {
+  id            String       @id @default(uuid())
+  orderId       String
+
+  type          String       // "RECIPE", "CUSTOM", "PACK", "ACCESSORY"
+
+  // Relations produits (un seul doit être set selon type)
+  recipeId      String?
+  packId        String?
+  accessoryId   String?
+
+  // Détails
+  units         Int          // Quantité vendue
+  formatG       String?      // Pour Recipe/Custom: "25", "50", etc.
+
+  // Pour "Personnalisé"
+  customComposition String?  // Stocké en JSON: [{ ingredientId, percentage }, ...]
+
+  // Metrics calculés (snapshot)
+  costPrice     Float        @default(0) // COGS total de la ligne
+
+  order         Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  recipe        Recipe?      @relation(fields: [recipeId], references: [id])
+  pack          Pack?        @relation(fields: [packId], references: [id])
+  accessory     Accessory?   @relation(fields: [accessoryId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+// STOCK & MOUVEMENTS
+// -----------------------------------------------------------------------------
+
+model StockMovement {
+  id            String       @id @default(uuid())
+  date          DateTime     @default(now())
+  type          String       // "PURCHASE", "ADJUSTMENT", "SALE", "LOSS"
+
+  targetType    String       // "INGREDIENT", "SACHET"
+  ingredientId  String?
+  sachetId      String?
+
+  amount        Float        // Positif (ajout) ou Négatif (retrait)
+  reason        String?
+
+  ingredient    Ingredient?  @relation(fields: [ingredientId], references: [id])
+  sachet        Sachet?      @relation(fields: [sachetId], references: [id])
+}
